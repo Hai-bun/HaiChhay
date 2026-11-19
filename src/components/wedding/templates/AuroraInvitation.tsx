@@ -112,13 +112,14 @@ export const AuroraInvitation = ({ weddingData, guest, language }: TemplateProps
   const nameRef = useRef<HTMLHeadingElement>(null);
 
   // Once the opening animation has run, name changes (language switch) skip its delay.
+  const openSeconds = Math.min(10, Math.max(1, weddingData.sectionImages?.heroOpenSeconds ?? 6.5));
   const [introDone, setIntroDone] = useState(false);
   // Bumped each time the Home hero replays, so the name letters remount and play the full intro again.
   const [heroRun, setHeroRun] = useState(0);
   useEffect(() => {
-    const id = window.setTimeout(() => setIntroDone(true), 3000);
+    const id = window.setTimeout(() => setIntroDone(true), openSeconds * 1000 + 200);
     return () => window.clearTimeout(id);
-  }, [heroRun]);
+  }, [heroRun, openSeconds]);
 
   // Replay the Home opening whenever the guest comes back to it (like the other sections),
   // or presses Home in the menu while already at the top.
@@ -311,6 +312,8 @@ export const AuroraInvitation = ({ weddingData, guest, language }: TemplateProps
         style={
           {
             ...(sideImg ? { "--hero-img": `url("${sideImg}")` } : {}),
+            "--hero-open-dur": `${openSeconds}s`,
+            "--hero-side-blur": `${Math.min(40, Math.max(0, picks.heroSideBlur ?? 0))}px`,
             "--hero-focus": `${Math.min(100, Math.max(0, picks.heroFocus ?? 50))}% 50%`,
           } as CSSProperties
         }>

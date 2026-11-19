@@ -49,8 +49,12 @@ export interface TextColors {
 export interface SectionImages {
   /** Motion Showcase hero photo (default: the Background image). */
   hero?: string;
-  /** Photo shown (blurred) at the sides while the hero opens (default: the hero photo). */
+  /** Photo shown at the sides while the hero opens (default: the hero photo). */
   heroSide?: string;
+  /** Blur on that side photo in px, 0 (sharp) to 40; default 0. */
+  heroSideBlur?: number;
+  /** How long the hero photo takes to open from the centre, in seconds (1 to 10); default 6.5. */
+  heroOpenSeconds?: number;
   /** Where the hero photo is centred on tall phone screens, 0 (left) to 100 (right); default 50. */
   heroFocus?: number;
   /** Polaroid photo in the Save the Date section. */

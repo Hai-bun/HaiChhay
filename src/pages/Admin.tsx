@@ -1011,7 +1011,7 @@ const Admin = () => {
                         [
                           "heroSide",
                           "Hero opening background",
-                          "Shown softly blurred at the sides while the hero photo opens. Auto uses the hero photo.",
+                          "Shown at the sides while the hero photo opens. Auto uses the hero photo. Set the blur below.",
                           [data.backgroundImage, ...data.photos],
                         ],
                       ] as const
@@ -1033,6 +1033,57 @@ const Admin = () => {
                         }
                       />
                     ))}
+
+                    <div className="space-y-3">
+                      <div>
+                        <Label className="text-base">Opening time</Label>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          How many seconds the hero photo takes to open from the centre outward.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <Slider
+                          min={1}
+                          max={10}
+                          step={0.5}
+                          value={[data.sectionImages?.heroOpenSeconds ?? 6.5]}
+                          onValueChange={([v]) =>
+                            setData({ ...data, sectionImages: { ...data.sectionImages, heroOpenSeconds: v } })
+                          }
+                        />
+                        <div className="flex justify-between text-xs text-muted-foreground">
+                          <span>Fast (1s)</span>
+                          <span>{data.sectionImages?.heroOpenSeconds ?? 6.5}s</span>
+                          <span>Slow (10s)</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <Label className="text-base">Opening side blur</Label>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          How blurred the side photo is while the hero photo opens from the
+                          centre. 0 is sharp.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <Slider
+                          min={0}
+                          max={40}
+                          step={1}
+                          value={[data.sectionImages?.heroSideBlur ?? 0]}
+                          onValueChange={([v]) =>
+                            setData({ ...data, sectionImages: { ...data.sectionImages, heroSideBlur: v } })
+                          }
+                        />
+                        <div className="flex justify-between text-xs text-muted-foreground">
+                          <span>Sharp</span>
+                          <span>{data.sectionImages?.heroSideBlur ?? 0}px</span>
+                          <span>Very blurred</span>
+                        </div>
+                      </div>
+                    </div>
 
                     {(() => {
                       const heroUrl =
