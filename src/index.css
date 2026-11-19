@@ -3259,7 +3259,7 @@ img { image-rendering: auto; }
 
 /* ---------- Aurora hero: styled backdrop that shows while the curtain opens ----------
    The photo reveals from the centre outward; the area not yet revealed is now a
-   soft blurred copy of the photo over a plum + gold ornament, with a gold light
+   sharp, slightly dimmed copy of the photo over a plum + gold ornament, with a gold light
    line that sweeps out of the middle. */
 .template-aurora .mo-hero {
   background:
@@ -3270,11 +3270,11 @@ img { image-rendering: auto; }
 }
 .template-aurora .mo-hero::before {
   content: "";
-  position: absolute; inset: -6%;
+  position: absolute; inset: 0;
   z-index: -2; pointer-events: none;
   background-image: var(--hero-img, none);
   background-size: cover; background-position: center;
-  filter: blur(20px) saturate(1.25) brightness(0.72);
+  filter: saturate(1.1) brightness(0.8);
   opacity: 1;
 }
 .template-aurora .mo-hero::after {
