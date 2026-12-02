@@ -37,12 +37,13 @@ export default function Register() {
       return;
     }
 
-    // With email confirmation switched on there is no session yet.
+    // Emails are auto-confirmed by a database trigger, but Supabase may still return no
+    // session when "Confirm email" is on, so fall back to the sign-in page.
     if (data.session) {
       toast.success("Account created");
       navigate("/admin");
     } else {
-      toast.success("Account created. Check your email to confirm, then sign in.");
+      toast.success("Account created. Sign in to continue.");
       navigate("/signin");
     }
   };
