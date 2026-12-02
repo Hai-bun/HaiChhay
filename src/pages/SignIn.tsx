@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,12 @@ export default function SignIn() {
         <Button onClick={handleSignIn} disabled={loading}>
           {loading ? "Signing in…" : "Sign in"}
         </Button>
+        <p className="text-sm text-muted-foreground">
+          No account yet?{" "}
+          <Link to="/register" className="underline">
+            Create one
+          </Link>
+        </p>
       </div>
     </div>
   );

@@ -48,9 +48,9 @@ import {
 } from "@/lib/weddingFormat";
 
 const WeddingDetail = () => {
-  const { guestId } = useParams<{ guestId: string }>();
+  const { guestId, slug } = useParams<{ guestId: string; slug: string }>();
   const [searchParams] = useSearchParams();
-  const { data: weddingData } = useWeddingData();
+  const { data: weddingData, isLoading } = useWeddingData({ guestId, slug });
   const { data: guest, isLoading: guestLoading } = useGuest(guestId);
   const [language, setLanguage] = useState<Language>(getStoredLanguage());
 
@@ -137,12 +137,12 @@ const WeddingDetail = () => {
     };
   }, [weddingData, previewTemplate]);
 
-  if (!weddingData || (guestId && guestLoading)) {
+  if (isLoading || (guestId && guestLoading)) {
     return <InvitationLoader language={language} />;
   }
 
-  // The guest was removed in Admin: their link no longer opens the invitation.
-  if (guestId && guest === null) {
+  // The guest was removed in Admin (or the slug is unknown): nothing to open.
+  if (!weddingData || (guestId && guest === null)) {
     return <InvitationUnavailable language={language} />;
   }
 
@@ -445,6 +445,7 @@ const WeddingDetail = () => {
 
       {/* RSVP Section */}
       <RSVPSection
+        weddingId={weddingData.id}
         enabled={weddingData.rsvpEnabled !== false}
         guestId={guest?.id}
         guestName={guest?.name}

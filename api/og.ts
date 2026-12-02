@@ -20,8 +20,18 @@ export default async function handler(req: any, res: any) {
     const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const anon = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
     if (!url || !anon) throw new Error("no supabase env");
+    // The guest in /invite/:guestId says which wedding this link belongs to.
+    let weddingId = "default-wedding";
+    const guestId = /\/invite\/([A-Za-z0-9_-]+)/.exec(String(req.url || ""))?.[1];
+    if (guestId) {
+      const g = await fetch(`${url}/rest/v1/guest_invitations?id=eq.${guestId}&select=wedding_id`, {
+        headers: { apikey: anon },
+      });
+      const found = (await g.json())?.[0]?.wedding_id;
+      if (typeof found === "string") weddingId = found;
+    }
     const r = await fetch(
-      `${url}/rest/v1/wedding_profiles?id=eq.default-wedding&select=groom_name,bride_name,groom_name_kh,bride_name_kh,wedding_date_time,background_image_url,welcome_popup`,
+      `${url}/rest/v1/wedding_profiles?id=eq.${encodeURIComponent(weddingId)}&select=groom_name,bride_name,groom_name_kh,bride_name_kh,wedding_date_time,background_image_url,welcome_popup`,
       { headers: { apikey: anon } },
     );
     const p = (await r.json())?.[0];

@@ -36,7 +36,7 @@ const TORN_EDGE = (() => {
 const GuestInvite = () => {
   const { guestId } = useParams<{ guestId: string }>();
   const navigate = useNavigate();
-  const { data: weddingData, isLoading } = useWeddingData();
+  const { data: weddingData, isLoading } = useWeddingData({ guestId });
   const { data: guest, isLoading: guestLoading } = useGuest(guestId);
   const [language, setLanguage] = useState<Language>(getStoredLanguage());
 
@@ -72,12 +72,12 @@ const GuestInvite = () => {
     ]);
   }, [weddingData]);
 
-  if (isLoading || !weddingData || (guestId && guestLoading)) {
+  if (isLoading || (guestId && guestLoading)) {
     return <InvitationLoader language={language} />;
   }
 
   // The guest was removed in Admin: their link no longer opens the invitation.
-  if (guestId && guest === null) {
+  if (!weddingData || (guestId && guest === null)) {
     return <InvitationUnavailable language={language} />;
   }
 

@@ -1,7 +1,6 @@
 // Guest RSVP -> Telegram. The bot token never reaches the browser: it is read
 // here with the Supabase service-role key from the owner-only telegram_secrets
 // table. Needs env vars SUPABASE_SERVICE_ROLE_KEY (+ SUPABASE_URL or VITE_SUPABASE_URL).
-const WEDDING_ID = "default-wedding";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -14,7 +13,10 @@ export default async function handler(req: any, res: any) {
     return res.status(500).json({ ok: false, description: "Server is missing SUPABASE_SERVICE_ROLE_KEY" });
   }
 
-  const { guestName, attending, message } = req.body ?? {};
+  const { weddingId, guestName, attending, message } = req.body ?? {};
+  if (typeof weddingId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(weddingId)) {
+    return res.status(400).json({ ok: false, description: "Invalid wedding" });
+  }
   if (typeof guestName !== "string" || typeof attending !== "boolean") {
     return res.status(400).json({ ok: false, description: "Invalid request" });
   }
@@ -26,7 +28,7 @@ export default async function handler(req: any, res: any) {
   let cfg: { enabled?: boolean; bot_token?: string; chat_id?: string } | undefined;
   try {
     const q = await fetch(
-      `${url}/rest/v1/telegram_secrets?wedding_id=eq.${WEDDING_ID}&select=enabled,bot_token,chat_id`,
+      `${url}/rest/v1/telegram_secrets?wedding_id=eq.${weddingId}&select=enabled,bot_token,chat_id`,
       { headers },
     );
     tableStatus = q.status;
@@ -37,7 +39,7 @@ export default async function handler(req: any, res: any) {
   }
   if (!cfg) {
     try {
-      const p = await fetch(`${url}/rest/v1/wedding_profiles?id=eq.${WEDDING_ID}&select=user_id`, { headers });
+      const p = await fetch(`${url}/rest/v1/wedding_profiles?id=eq.${weddingId}&select=user_id`, { headers });
       const owner = (await p.json())?.[0]?.user_id;
       if (owner) {
         const u = await fetch(`${url}/auth/v1/admin/users/${encodeURIComponent(owner)}`, { headers });
