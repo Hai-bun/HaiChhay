@@ -1,8 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { TelegramConfig } from "@/lib/weddingStore";
 
-const WEDDING_ID = "default-wedding";
-
 export interface TelegramResult {
   ok: boolean;
   error?: string;
@@ -49,13 +47,13 @@ const fromProfile = async (): Promise<TelegramConfig | null> => {
   return { enabled: !!t.enabled, botToken: t.botToken ?? "", chatId: String(t.chatId ?? "") };
 };
 
-export const getTelegramConfig = async (): Promise<TelegramConfig | null> => {
+export const getTelegramConfig = async (weddingId: string): Promise<TelegramConfig | null> => {
   const { data: session } = await supabase.auth.getSession();
   if (!session.session) return null;
   const { data, error } = await supabase
     .from("telegram_secrets" as never)
     .select("enabled, bot_token, chat_id")
-    .eq("wedding_id", WEDDING_ID)
+    .eq("wedding_id", weddingId)
     .maybeSingle();
   if (!error && data) {
     const row = data as unknown as { enabled: boolean; bot_token: string; chat_id: string };
@@ -64,14 +62,14 @@ export const getTelegramConfig = async (): Promise<TelegramConfig | null> => {
   return fromProfile();
 };
 
-export const saveTelegramConfig = async (cfg: TelegramConfig): Promise<boolean> => {
+export const saveTelegramConfig = async (weddingId: string, cfg: TelegramConfig): Promise<boolean> => {
   const clean: StoredTelegram = {
     enabled: cfg.enabled,
     botToken: cfg.botToken.trim(),
     chatId: String(cfg.chatId).trim(),
   };
   const { error } = await supabase.from("telegram_secrets" as never).upsert({
-    wedding_id: WEDDING_ID,
+    wedding_id: weddingId,
     enabled: clean.enabled,
     bot_token: clean.botToken,
     chat_id: clean.chatId,

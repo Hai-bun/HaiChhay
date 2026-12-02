@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { getTranslations, Language, getStoredLanguage } from "@/lib/i18n";
 
 interface RSVPSectionProps {
+  weddingId: string;
   guestId?: string;
   guestName?: string;
   /** Admin switch: false hides the whole section (default true). */
@@ -18,6 +19,7 @@ interface RSVPSectionProps {
 }
 
 export const RSVPSection = ({
+  weddingId,
   guestId,
   guestName,
   enabled = true,
@@ -52,7 +54,7 @@ export const RSVPSection = ({
     const name = guestName || "Guest";
     const isAttending = attending === "yes";
 
-    const result = await addRSVPResponse(guestId, name, isAttending, message);
+    const result = await addRSVPResponse(weddingId, guestId, name, isAttending, message);
     if (result === "locked") {
       // Already answered (e.g. from another tab): show the thank-you, send nothing again.
       setSubmitted(true);
@@ -65,7 +67,7 @@ export const RSVPSection = ({
       return;
     }
 
-    await sendRSVPToTelegram(name, isAttending, message);
+    await sendRSVPToTelegram(weddingId, name, isAttending, message);
 
     setSubmitted(true);
     setIsSubmitting(false);

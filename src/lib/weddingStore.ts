@@ -94,6 +94,10 @@ export interface TelegramConfig {
 }
 
 export interface WeddingData {
+  /** Row id of this wedding (wedding_profiles.id). */
+  id: string;
+  /** Short public name used by /w/<slug>. */
+  slug?: string;
   // Couple Information
   groomName: string;
   groomNameKh?: string;
@@ -231,6 +235,8 @@ export interface AnimationSettings {
 
 export interface Guest {
   id: string;
+  /** The wedding this guest was invited to. */
+  weddingId: string;
   name: string;
   inviteUrl: string;
   createdAt: string;
@@ -246,8 +252,10 @@ export interface RSVPResponse {
   submittedAt: string;
 }
 
-const DEFAULT_WEDDING_ID = "default-wedding";
+/** The original wedding: opened by /wedding (no guest, no slug). */
+export const DEFAULT_WEDDING_ID = "default-wedding";
 const DEFAULT_WEDDING_DATA: WeddingData = {
+  id: DEFAULT_WEDDING_ID,
   groomName: "Sokha Virak",
   groomNameKh: "",
   brideName: "Channary Meas",
@@ -370,6 +378,7 @@ const mapGuestRowToGuest = (
   row: Database["public"]["Tables"]["guest_invitations"]["Row"],
 ): Guest => ({
   id: row.id,
+  weddingId: row.wedding_id,
   name: row.guest_name,
   inviteUrl: getInviteUrl(row.id),
   createdAt: row.created_at ?? new Date().toISOString(),
@@ -423,10 +432,11 @@ const ensureUserProfileExists = async (userId: string | null) => {
 };
 
 const buildWeddingProfileRow = (
+  weddingId: string,
   weddingData: WeddingData,
   userId: string | null = null,
 ): Database["public"]["Tables"]["wedding_profiles"]["Insert"] => ({
-  id: DEFAULT_WEDDING_ID,
+  id: weddingId,
   user_id: userId,
   bride_name: weddingData.brideName,
   bride_name_kh: weddingData.brideNameKh,
@@ -505,6 +515,8 @@ const mapProfileToWeddingData = (
     dtMatch ? dtMatch[2] : DEFAULT_WEDDING_DATA.weddingTime;
 
   return {
+    id: profile.id,
+    slug: (profile as { slug?: string | null }).slug ?? undefined,
     groomName: profile.groom_name ?? DEFAULT_WEDDING_DATA.groomName,
     groomNameKh: profile.groom_name_kh ?? DEFAULT_WEDDING_DATA.groomNameKh,
     brideName: profile.bride_name ?? DEFAULT_WEDDING_DATA.brideName,
@@ -605,56 +617,86 @@ const mapProfileToWeddingData = (
   };
 };
 
-const ensureWeddingProfile = async () => {
+const fetchWeddingProfile = async (column: "id" | "slug", value: string) => {
   const { data, error } = await supabase
     .from("wedding_profiles")
     .select("*")
-    .eq("id", DEFAULT_WEDDING_ID)
-    .single();
+    .eq(column as "id", value)
+    .maybeSingle();
 
-  if (error && error.code !== "PGRST116") {
+  if (error) {
     console.error("Failed to load wedding profile:", error);
-    // Throw so react-query retries instead of caching empty defaults as a success.
+    // Throw so react-query retries instead of caching "not found" as a success.
     throw error;
   }
-
-  if (data) {
-    return data;
-  }
-
-  const userId = await getCurrentUserId();
-  const { data: inserted, error: insertError } = await supabase
-    .from("wedding_profiles")
-    .insert(buildWeddingProfileRow(DEFAULT_WEDDING_DATA, userId))
-    .select()
-    .single();
-
-  if (insertError) {
-    console.error("Failed to create default wedding profile:", insertError);
-    return null;
-  }
-
-  return inserted;
+  return data;
 };
 
-const getWeddingRelationalData = async () => {
+const randomSuffix = (): string => Math.random().toString(36).substring(2, 8);
+
+/**
+ * The wedding the signed-in user owns. A new user gets their own (empty) wedding
+ * the first time this runs. Returns null when there is no signed-in user or on failure.
+ */
+export const getOwnWeddingId = async (): Promise<string | null> => {
+  const userId = await getCurrentUserId();
+  if (!userId) return null;
+
+  const { data: own, error } = await supabase
+    .from("wedding_profiles")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    console.error("Failed to look up own wedding:", error);
+    return null;
+  }
+  if (own) return own.id;
+
+  if (!(await ensureUserProfileExists(userId))) return null;
+
+  const id = `w-${randomSuffix()}${randomSuffix()}`;
+  const row = { ...buildWeddingProfileRow(id, DEFAULT_WEDDING_DATA, userId), slug: id };
+  const { error: insertError } = await supabase.from("wedding_profiles").insert(row);
+  if (insertError) {
+    console.error("Failed to create wedding for new user:", insertError);
+    return null;
+  }
+  return id;
+};
+
+/** The wedding a guest manager was given (guest_managers.wedding_id), or null. */
+export const getManagedWeddingId = async (): Promise<string | null> => {
+  const userId = await getCurrentUserId();
+  if (!userId) return null;
+  // Table is newer than the generated types, hence the cast.
+  const { data } = await supabase
+    .from("guest_managers" as never)
+    .select("wedding_id")
+    .eq("user_id", userId)
+    .limit(1)
+    .maybeSingle();
+  return (data as { wedding_id?: string } | null)?.wedding_id ?? null;
+};
+
+const getWeddingRelationalData = async (weddingId: string) => {
   const [guestRes, photoRes, giftRes] = await Promise.all([
     supabase
       .from("guest_invitations")
       .select("*")
-      .eq("wedding_id", DEFAULT_WEDDING_ID)
+      .eq("wedding_id", weddingId)
       .order("created_at", { ascending: true }),
     supabase
       .from("photo_gallery")
       .select("*")
-      .eq("wedding_id", DEFAULT_WEDDING_ID)
+      .eq("wedding_id", weddingId)
       .order("display_order", { ascending: true }),
     supabase
       .from("wedding_gifts")
       .select("*")
-      .eq("wedding_id", DEFAULT_WEDDING_ID)
+      .eq("wedding_id", weddingId)
       .limit(1)
-      .single(),
+      .maybeSingle(),
   ]);
 
   if (guestRes.error) {
@@ -667,7 +709,7 @@ const getWeddingRelationalData = async () => {
     throw photoRes.error;
   }
 
-  if (giftRes.error && giftRes.error.code !== "PGRST116") {
+  if (giftRes.error) {
     console.error("Failed to load wedding gift settings:", giftRes.error);
   }
 
@@ -678,20 +720,49 @@ const getWeddingRelationalData = async () => {
   };
 };
 
-export const getWeddingData = async (): Promise<WeddingData> => {
-  const profile = await ensureWeddingProfile();
-  if (!profile) {
-    return DEFAULT_WEDDING_DATA;
-  }
-
-  const { guests, photos, gift } = await getWeddingRelationalData();
+const loadWedding = async (
+  profile: Database["public"]["Tables"]["wedding_profiles"]["Row"],
+): Promise<WeddingData> => {
+  const { guests, photos, gift } = await getWeddingRelationalData(profile.id);
   return mapProfileToWeddingData(profile, guests, photos, gift);
 };
 
+/** Loads one wedding by its row id. Null when it does not exist. */
+export const getWeddingData = async (
+  weddingId: string,
+): Promise<WeddingData | null> => {
+  const profile = await fetchWeddingProfile("id", weddingId);
+  return profile ? loadWedding(profile) : null;
+};
+
+/**
+ * What a public invitation page shows. The wedding comes from the guest link
+ * (/invite/:guestId), from a slug (/w/:slug), or is the default wedding (/wedding).
+ * Null when nothing matches (removed guest, unknown slug).
+ */
+export const getPublicWeddingData = async (ref: {
+  guestId?: string;
+  slug?: string;
+}): Promise<WeddingData | null> => {
+  let profile = null;
+  if (ref.guestId) {
+    const guest = await getGuestById(ref.guestId);
+    if (!guest) return null;
+    profile = await fetchWeddingProfile("id", guest.weddingId);
+  } else if (ref.slug) {
+    profile = await fetchWeddingProfile("slug", ref.slug);
+  } else {
+    profile = await fetchWeddingProfile("id", DEFAULT_WEDDING_ID);
+  }
+  return profile ? loadWedding(profile) : null;
+};
+
 export const saveWeddingData = async (
+  weddingId: string,
   data: Partial<WeddingData>,
 ): Promise<boolean> => {
-  const current = await getWeddingData();
+  const current = await getWeddingData(weddingId);
+  if (!current) return false;
   const updated = { ...current, ...data };
   const userId = await getCurrentUserId();
 
@@ -704,15 +775,15 @@ export const saveWeddingData = async (
 
   const { error: profileError } = await supabase
     .from("wedding_profiles")
-    .upsert(buildWeddingProfileRow(updated, userId));
+    .upsert(buildWeddingProfileRow(weddingId, updated, userId));
   if (profileError) {
     console.error("Failed to save wedding profile:", profileError);
     return false;
   }
 
   const giftRow: Database["public"]["Tables"]["wedding_gifts"]["Insert"] = {
-    id: `gift-${DEFAULT_WEDDING_ID}`,
-    wedding_id: DEFAULT_WEDDING_ID,
+    id: `gift-${weddingId}`,
+    wedding_id: weddingId,
     khqr_image_url: updated.khqrImage,
     enabled: updated.giftEnabled,
   };
@@ -728,7 +799,7 @@ export const saveWeddingData = async (
   const { data: existingPhotos, error: existingPhotoError } = await supabase
     .from("photo_gallery")
     .select("id,image_url")
-    .eq("wedding_id", DEFAULT_WEDDING_ID);
+    .eq("wedding_id", weddingId);
 
   if (existingPhotoError) {
     console.error(
@@ -762,7 +833,7 @@ export const saveWeddingData = async (
   if (addedPhotoUrls.length > 0) {
     const photoRows = addedPhotoUrls.map((image_url, index) => ({
       id: generateGuestId(),
-      wedding_id: DEFAULT_WEDDING_ID,
+      wedding_id: weddingId,
       image_url,
       display_order: index,
     }));
@@ -782,12 +853,12 @@ export const saveWeddingData = async (
 export const generateGuestId = (): string =>
   Math.random().toString(36).substring(2, 15);
 
-export const addGuest = async (name: string): Promise<Guest | null> => {
+export const addGuest = async (weddingId: string, name: string): Promise<Guest | null> => {
   const id = generateGuestId();
   const guest = {
     id,
     created_by: await getCurrentUserId(),
-    wedding_id: DEFAULT_WEDDING_ID,
+    wedding_id: weddingId,
     guest_name: name,
     invitation_token: generateGuestId(),
     invitation_status: "sent" as const,
@@ -838,6 +909,7 @@ export const deleteGuest = async (id: string): Promise<boolean> => {
 };
 
 export const addRSVPResponse = async (
+  weddingId: string,
   guestId: string | undefined,
   guestName: string,
   attending: boolean,
@@ -869,7 +941,7 @@ export const addRSVPResponse = async (
 
   const { error } = await supabase.from("guest_invitations").insert({
     id: generateGuestId(),
-    wedding_id: DEFAULT_WEDDING_ID,
+    wedding_id: weddingId,
     guest_name: guestName,
     invitation_token: token,
     invitation_status: "opened" as const,
@@ -895,10 +967,10 @@ export const hasGuestAnswered = async (guestId: string): Promise<boolean> => {
   return !!data && data.rsvp_status !== "pending";
 };
 
-export const addPhoto = async (imageUrl: string): Promise<boolean> => {
+export const addPhoto = async (weddingId: string, imageUrl: string): Promise<boolean> => {
   const { error } = await supabase.from("photo_gallery").insert({
     id: generateGuestId(),
-    wedding_id: DEFAULT_WEDDING_ID,
+    wedding_id: weddingId,
     image_url: imageUrl,
     display_order: 0,
   });
@@ -909,11 +981,11 @@ export const addPhoto = async (imageUrl: string): Promise<boolean> => {
   return true;
 };
 
-export const deletePhotoByUrl = async (imageUrl: string): Promise<boolean> => {
+export const deletePhotoByUrl = async (weddingId: string, imageUrl: string): Promise<boolean> => {
   const { error } = await supabase
     .from("photo_gallery")
     .delete()
-    .match({ wedding_id: DEFAULT_WEDDING_ID, image_url: imageUrl });
+    .match({ wedding_id: weddingId, image_url: imageUrl });
 
   if (error) {
     console.error("Failed to delete photo record:", error);
@@ -925,6 +997,7 @@ export const deletePhotoByUrl = async (imageUrl: string): Promise<boolean> => {
 
 // The server reads the bot credentials itself; the browser only reports the RSVP.
 export const sendRSVPToTelegram = async (
+  weddingId: string,
   guestName: string,
   attending: boolean,
   message: string,
@@ -933,7 +1006,7 @@ export const sendRSVPToTelegram = async (
     const res = await fetch("/api/rsvp-notify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ guestName, attending, message }),
+      body: JSON.stringify({ weddingId, guestName, attending, message }),
     });
     return res.ok;
   } catch (error) {

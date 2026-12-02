@@ -39,6 +39,7 @@ import {
   BookHeart,
   ScrollText,
   LogOut,
+  Download,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -47,6 +48,8 @@ import { SCHEDULE_ICONS } from "@/lib/scheduleIcons";
 import { getDateParts, toKhmerDigits } from "@/lib/weddingFormat";
 import {
   getWeddingData,
+  getOwnWeddingId,
+  getManagedWeddingId,
   saveWeddingData,
   addGuest,
   deleteGuest,
@@ -77,23 +80,26 @@ const Admin = () => {
   // Guest managers (see the guest_managers migration) only get the Guests tab.
   const [guestOnly, setGuestOnly] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  // The wedding this account edits: its own, or (guest manager) the one it was given.
+  const [weddingId, setWeddingId] = useState<string | null>(null);
 
   useEffect(() => {
     const loadWeddingData = async () => {
       const { data: session } = await supabase.auth.getSession();
       const uid = session?.session?.user?.id;
       setUserId(uid ?? null);
-      if (uid) {
-        // Table is newer than the generated types, hence the cast.
-        const { data: manager } = await supabase
-          .from("guest_managers" as never)
-          .select("user_id")
-          .eq("user_id", uid)
-          .maybeSingle();
-        setGuestOnly(Boolean(manager));
+      // A guest manager works inside someone else's wedding; everyone else owns
+      // theirs (a new account gets an empty one on first visit).
+      const managed = uid ? await getManagedWeddingId() : null;
+      setGuestOnly(Boolean(managed));
+      const wid = managed ?? (await getOwnWeddingId());
+      const weddingData = wid ? await getWeddingData(wid) : null;
+      if (!wid || !weddingData) {
+        toast.error("Unable to load your wedding. Please sign in again.");
+        return;
       }
-      const weddingData = await getWeddingData();
-      const tg = await getTelegramConfig();
+      setWeddingId(wid);
+      const tg = await getTelegramConfig(wid);
       if (tg) weddingData.telegramConfig = tg;
       setData(weddingData);
       applyTheme(weddingData.theme as ThemeType, {
@@ -120,18 +126,20 @@ const Admin = () => {
   }, [data?.theme, data?.headingFont, data?.bodyFont, data?.nameFont, data?.customFonts, data?.textColors]);
 
   const handleSave = async () => {
-    if (!data) return;
+    if (!data || !weddingId) return;
     setIsSaving(true);
-    const success = await saveWeddingData(data);
+    const success = await saveWeddingData(weddingId, data);
     setIsSaving(false);
     if (success) {
-      const tgSaved = await saveTelegramConfig(data.telegramConfig);
+      const tgSaved = await saveTelegramConfig(weddingId, data.telegramConfig);
       if (tgSaved) toast.success("Settings saved successfully!");
       else toast.warning("Settings saved, but the Telegram settings could not be saved. Check that you are still signed in, then press Save again.");
       // Reload data from database to ensure persistence
-      const updated = await getWeddingData();
-      updated.telegramConfig = (await getTelegramConfig()) ?? data.telegramConfig;
-      setData(updated);
+      const updated = await getWeddingData(weddingId);
+      if (updated) {
+        updated.telegramConfig = (await getTelegramConfig(weddingId)) ?? data.telegramConfig;
+        setData(updated);
+      }
     } else {
       toast.error("Failed to save settings. Please try again.");
     }
@@ -139,7 +147,7 @@ const Admin = () => {
 
   // Several guests at once: separate the names with ";" (or one per line).
   const handleAddGuest = async () => {
-    if (!data) return;
+    if (!data || !weddingId) return;
     const seen = new Set<string>();
     const names = newGuestName
       .split(/[;；\n]+/)
@@ -160,7 +168,7 @@ const Admin = () => {
     const added: Guest[] = [];
     const failed: string[] = [];
     for (const name of names) {
-      const guest = await addGuest(name);
+      const guest = await addGuest(weddingId, name);
       if (guest) added.push(guest);
       else failed.push(name);
     }
@@ -604,6 +612,36 @@ const Admin = () => {
     ? data.guests.filter((g) => g.createdBy === userId)
     : data.guests;
 
+  const handleExportGuests = async () => {
+    try {
+      const ExcelJS = (await import("exceljs")).default;
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Guests");
+      sheet.columns = [
+        { header: "No", key: "no", width: 6 },
+        { header: "Name", key: "name", width: 32 },
+        { header: "Invitation Link", key: "link", width: 70 },
+      ];
+      sheet.getRow(1).font = { bold: true };
+      visibleGuests.forEach((g, i) =>
+        sheet.addRow({ no: i + 1, name: g.name, link: g.inviteUrl }),
+      );
+      const buffer = await workbook.xlsx.writeBuffer();
+      const url = URL.createObjectURL(
+        new Blob([buffer], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "guests.xlsx";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Unable to export guests. Please try again.");
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -624,7 +662,7 @@ const Admin = () => {
             <Button
               variant="outline"
               onClick={() =>
-                window.open(`/wedding?template=${data.template}`, "_blank")
+                window.open(`/w/${data.slug ?? weddingId}?template=${data.template}`, "_blank")
               }
               className="hidden sm:flex">
               <ExternalLink className="w-4 h-4 mr-2" />
@@ -782,6 +820,20 @@ const Admin = () => {
                   </Button>
                 </div>
 
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    {visibleGuests.length} guest{visibleGuests.length === 1 ? "" : "s"}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={visibleGuests.length === 0}
+                    onClick={handleExportGuests}>
+                    <Download className="w-4 h-4 mr-2" />
+                    Export as Excel
+                  </Button>
+                </div>
+
                 {/* Guest List */}
                 <div className="space-y-3">
                   {visibleGuests.length === 0 ? (
@@ -789,10 +841,13 @@ const Admin = () => {
                       No guests added yet. Add your first guest above.
                     </p>
                   ) : (
-                    visibleGuests.map((guest: Guest) => (
+                    visibleGuests.map((guest: Guest, index: number) => (
                       <div
                         key={guest.id}
                         className="flex flex-col gap-3 p-4 bg-muted/50 rounded-lg sm:flex-row sm:items-center sm:justify-between">
+                        <span className="text-sm font-medium text-muted-foreground w-8 shrink-0">
+                          {index + 1}
+                        </span>
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-foreground truncate">
                             {guest.name}

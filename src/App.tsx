@@ -8,6 +8,7 @@ import LanguageProvider from "./lib/LanguageProvider";
 import Index from "./pages/Index";
 import Admin from "./pages/Admin";
 import SignIn from "./pages/SignIn";
+import Register from "./pages/Register";
 import AuthGuard from "./components/AuthGuard";
 import GuestInvite from "./pages/GuestInvite";
 import WeddingDetail from "./pages/WeddingDetail";
@@ -44,9 +45,12 @@ const App = () => (
               }
             />
             <Route path="/signin" element={<SignIn />} />
+            <Route path="/register" element={<Register />} />
             <Route path="/invite/:guestId" element={<GuestInvite />} />
             <Route path="/wedding" element={<WeddingDetail />} />
             <Route path="/wedding/:guestId" element={<WeddingDetail />} />
+            <Route path="/w/:slug" element={<WeddingDetail />} />
+            <Route path="/w/:slug/:guestId" element={<WeddingDetail />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
