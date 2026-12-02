@@ -18,7 +18,7 @@ GRANT SELECT ON public.app_admins TO authenticated;
 CREATE TABLE IF NOT EXISTS public.user_approvals (
   user_id text PRIMARY KEY,
   email text,
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'inactive')),
   created_at timestamptz NOT NULL DEFAULT now(),
   decided_at timestamptz
 );
@@ -87,5 +87,44 @@ CREATE POLICY "Allow authenticated insert wedding profiles" ON public.wedding_pr
       OR EXISTS (SELECT 1 FROM public.app_admins ad WHERE ad.user_id = auth.uid()::text)
     )
   );
+
+-- An approved account can later be switched to 'inactive': it can still be read, but it
+-- can no longer create, change or delete anything. These RESTRICTIVE policies are ANDed
+-- with the existing ones, for signed-in users only (guests opening an invitation are
+-- not affected).
+CREATE OR REPLACE FUNCTION public.is_active_account()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_approvals a WHERE a.user_id = auth.uid()::text AND a.status = 'approved')
+      OR EXISTS (SELECT 1 FROM public.app_admins ad WHERE ad.user_id = auth.uid()::text);
+$$;
+
+DO $$
+DECLARE
+  t text;
+  cmd text;
+  pname text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['wedding_profiles', 'guest_invitations', 'photo_gallery',
+                           'wedding_gifts', 'event_locations', 'telegram_secrets'] LOOP
+    IF to_regclass('public.' || t) IS NULL THEN CONTINUE; END IF;
+    FOREACH cmd IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE'] LOOP
+      pname := 'Active accounts only (' || cmd || ')';
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pname, t);
+      IF cmd = 'INSERT' THEN
+        EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.is_active_account())', pname, t);
+      ELSE
+        EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR %s TO authenticated USING (public.is_active_account())', pname, t, cmd);
+      END IF;
+    END LOOP;
+  END LOOP;
+END
+$$;
+
+DROP POLICY IF EXISTS "Active accounts only (storage insert)" ON storage.objects;
+CREATE POLICY "Active accounts only (storage insert)" ON storage.objects
+  AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.is_active_account());
+DROP POLICY IF EXISTS "Active accounts only (storage delete)" ON storage.objects;
+CREATE POLICY "Active accounts only (storage delete)" ON storage.objects
+  AS RESTRICTIVE FOR DELETE TO authenticated USING (public.is_active_account());
 
 COMMIT;

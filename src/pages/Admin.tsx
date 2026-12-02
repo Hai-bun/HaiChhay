@@ -230,7 +230,8 @@ const Admin = () => {
     setApprovals((prev) =>
       prev.map((a) => (a.userId === target.userId ? { ...a, status } : a)),
     );
-    toast.success(status === "approved" ? `${target.email} approved` : `${target.email} rejected`);
+    const done = { approved: "approved", rejected: "rejected", inactive: "deactivated", pending: "set to pending" }[status];
+    toast.success(`${target.email} ${done}`);
   };
 
   const copyToClipboard = (text: string) => {
@@ -635,12 +636,18 @@ const Admin = () => {
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
         <div className="max-w-md text-center space-y-4">
           <h1 className="font-serif text-2xl text-foreground">
-            {accessStatus === "rejected" ? "Account not approved" : "Waiting for approval"}
+            {accessStatus === "rejected"
+              ? "Account not approved"
+              : accessStatus === "inactive"
+                ? "Account inactive"
+                : "Waiting for approval"}
           </h1>
           <p className="text-muted-foreground">
             {accessStatus === "rejected"
               ? "Your request was not approved. Please contact the administrator."
-              : "Your account was created. You can start once the administrator approves it."}
+              : accessStatus === "inactive"
+                ? "Your account has been deactivated. Please contact the administrator."
+                : "Your account was created. You can start once the administrator approves it."}
           </p>
           <Button
             variant="outline"
@@ -2703,11 +2710,7 @@ const Admin = () => {
                         <div className="min-w-0">
                           <p className="font-medium text-foreground truncate">{a.email || a.userId}</p>
                           <p className="text-sm text-muted-foreground">
-                            {a.status === "pending"
-                              ? "Waiting for approval"
-                              : a.status === "approved"
-                                ? "Approved"
-                                : "Rejected"}
+                            {{ pending: "Waiting for approval", approved: "Active", rejected: "Rejected", inactive: "Inactive" }[a.status]}
                             {" · "}
                             {new Date(a.createdAt).toLocaleDateString()}
                           </p>
@@ -2716,15 +2719,23 @@ const Admin = () => {
                           {a.status !== "approved" && (
                             <Button size="sm" onClick={() => handleDecision(a, "approved")}>
                               <Check className="w-4 h-4 mr-1" />
-                              Approve
+                              {a.status === "inactive" ? "Reactivate" : "Approve"}
                             </Button>
                           )}
-                          {a.status !== "rejected" && a.userId !== userId && (
+                          {a.status === "pending" && (
                             <Button
                               size="sm"
                               variant="outline"
                               onClick={() => handleDecision(a, "rejected")}>
                               Reject
+                            </Button>
+                          )}
+                          {a.status === "approved" && a.userId !== userId && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDecision(a, "inactive")}>
+                              Deactivate
                             </Button>
                           )}
                         </div>
