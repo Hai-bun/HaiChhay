@@ -40,6 +40,7 @@ import {
   ScrollText,
   LogOut,
   Download,
+  UserCheck,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -60,6 +61,13 @@ import {
   TemplateType,
   ScheduleItem,
 } from "@/lib/weddingStore";
+import {
+  getAccountAccess,
+  listUserApprovals,
+  setUserApproval,
+  type ApprovalStatus,
+  type UserApproval,
+} from "@/lib/approval";
 import { uploadWeddingImage, deleteWeddingImage } from "@/lib/storage";
 import { optimizeStoredPhotos } from "@/lib/optimizeExisting";
 import { ThemeSelector } from "@/components/admin/ThemeSelector";
@@ -82,12 +90,21 @@ const Admin = () => {
   const [userId, setUserId] = useState<string | null>(null);
   // The wedding this account edits: its own, or (guest manager) the one it was given.
   const [weddingId, setWeddingId] = useState<string | null>(null);
+  // New accounts wait here until an admin approves them (see the user_approval migration).
+  const [accessStatus, setAccessStatus] = useState<ApprovalStatus | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [approvals, setApprovals] = useState<UserApproval[]>([]);
 
   useEffect(() => {
     const loadWeddingData = async () => {
       const { data: session } = await supabase.auth.getSession();
       const uid = session?.session?.user?.id;
       setUserId(uid ?? null);
+      const access = await getAccountAccess();
+      setIsAdmin(access.isAdmin);
+      setAccessStatus(access.status ?? "pending");
+      if (access.status !== "approved") return;
+
       // A guest manager works inside someone else's wedding; everyone else owns
       // theirs (a new account gets an empty one on first visit).
       const managed = uid ? await getManagedWeddingId() : null;
@@ -198,6 +215,22 @@ const Admin = () => {
 
     setData({ ...data, guests: data.guests.filter((g) => g.id !== id) });
     toast.success("Guest removed");
+  };
+
+  useEffect(() => {
+    if (isAdmin) listUserApprovals().then(setApprovals);
+  }, [isAdmin]);
+
+  const handleDecision = async (target: UserApproval, status: ApprovalStatus) => {
+    const ok = await setUserApproval(target.userId, status);
+    if (!ok) {
+      toast.error("Unable to update this account. Please try again.");
+      return;
+    }
+    setApprovals((prev) =>
+      prev.map((a) => (a.userId === target.userId ? { ...a, status } : a)),
+    );
+    toast.success(status === "approved" ? `${target.email} approved` : `${target.email} rejected`);
   };
 
   const copyToClipboard = (text: string) => {
@@ -597,6 +630,31 @@ const Admin = () => {
     }
   };
 
+  if (accessStatus && accessStatus !== "approved") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <div className="max-w-md text-center space-y-4">
+          <h1 className="font-serif text-2xl text-foreground">
+            {accessStatus === "rejected" ? "Account not approved" : "Waiting for approval"}
+          </h1>
+          <p className="text-muted-foreground">
+            {accessStatus === "rejected"
+              ? "Your request was not approved. Please contact the administrator."
+              : "Your account was created. You can start once the administrator approves it."}
+          </p>
+          <Button
+            variant="outline"
+            onClick={async () => {
+              await supabase.auth.signOut();
+              navigate("/signin");
+            }}>
+            Sign out
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -792,6 +850,14 @@ const Admin = () => {
               <MessageSquare className="w-4 h-4 mr-2" />
               <span className="hidden sm:inline">RSVPs</span>
             </TabsTrigger>
+            {isAdmin && (
+              <TabsTrigger
+                value="users"
+                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+                <UserCheck className="w-4 h-4 mr-2" />
+                <span className="hidden sm:inline">Users</span>
+              </TabsTrigger>
+            )}
           </TabsList>
 
           {/* Guests Tab */}
@@ -2615,6 +2681,60 @@ const Admin = () => {
               </CardContent>
             </Card>
           </TabsContent>
+
+          {/* Users Tab (admins only) */}
+          {isAdmin && (
+            <TabsContent value="users">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="font-serif">Users</CardTitle>
+                  <CardDescription>
+                    Approve or reject new accounts. Only approved accounts can create an invitation.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {approvals.length === 0 ? (
+                    <p className="text-center text-muted-foreground py-8">No accounts yet.</p>
+                  ) : (
+                    approvals.map((a) => (
+                      <div
+                        key={a.userId}
+                        className="flex flex-col gap-3 p-4 bg-muted/50 rounded-lg sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground truncate">{a.email || a.userId}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {a.status === "pending"
+                              ? "Waiting for approval"
+                              : a.status === "approved"
+                                ? "Approved"
+                                : "Rejected"}
+                            {" · "}
+                            {new Date(a.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {a.status !== "approved" && (
+                            <Button size="sm" onClick={() => handleDecision(a, "approved")}>
+                              <Check className="w-4 h-4 mr-1" />
+                              Approve
+                            </Button>
+                          )}
+                          {a.status !== "rejected" && a.userId !== userId && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDecision(a, "rejected")}>
+                              Reject
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          )}
 
           {/* RSVP Responses Tab */}
           <TabsContent value="responses">
