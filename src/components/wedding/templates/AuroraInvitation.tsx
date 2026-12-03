@@ -117,7 +117,7 @@ export const AuroraInvitation = ({ weddingData, guest, language }: TemplateProps
   // Bumped each time the Home hero replays, so the name letters remount and play the full intro again.
   const [heroRun, setHeroRun] = useState(0);
   useEffect(() => {
-    const id = window.setTimeout(() => setIntroDone(true), openSeconds * 1000 + 200);
+    const id = window.setTimeout(() => setIntroDone(true), openSeconds * 1000 + 2500);
     return () => window.clearTimeout(id);
   }, [heroRun, openSeconds]);
 
@@ -348,7 +348,7 @@ export const AuroraInvitation = ({ weddingData, guest, language }: TemplateProps
 
           <h1 ref={nameRef} className="mo-name">
             <SplitName key={`g-${language}-${heroRun}`} text={groom} start={4} on={animOn} swap={introDone} />
-            <span className={cn("mo-amp", fade("animate-fade-in-up delay-1000"))}>{amp}</span>
+            <span className={cn("mo-amp", fade("mo-amp-fx"))}>{amp}</span>
             <SplitName key={`b-${language}-${heroRun}`} text={bride} start={groom.length + 10} on={animOn} swap={introDone} />
           </h1>
         </div>
