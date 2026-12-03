@@ -171,7 +171,6 @@ export const LocationSection = ({ eventTitle, eventAddress, eventMapUrl, eventTi
             <span />
           </div>
           <h2 className="loc-title lf-title">{t.locationHeading}</h2>
-          <p className="loc-tagline">{t.locationTagline2}</p>
           <div className="loc-heart" aria-hidden="true">
             <span />
             <Heart className="w-4 h-4" fill="currentColor" />
